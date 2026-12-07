@@ -17,7 +17,7 @@ css/**
 !branch-analysis.html
 !customer-analysis.html
 !honor.html
-!market-analysis.html
+!data-backup.html
 !product-center.html
 !personnel-management.html
 !tax-calculator.html
@@ -37,3 +37,4 @@ backend/market_analysis_data/**
 **/*.csv
 **/*.xlsx
 **/*.sqlite*
+**/data-backups/**

@@ -1,10 +1,12 @@
 ﻿// target-modal.js — target setting modal and target data lifecycle
     // ---------- Target Setting System ----------
     const TARGET_STORAGE_KEY = 'business_targets_v1';
-    const DEFAULT_DASHBOARD_YEAR_NUM = new Date().getFullYear();
-    const DEFAULT_DASHBOARD_YEAR = String(DEFAULT_DASHBOARD_YEAR_NUM);
+    const DASHBOARD_CALENDAR_YEAR = window.CONSTANTS?.DEFAULT_YEAR || new Date().getFullYear();
+    let DEFAULT_DASHBOARD_YEAR_NUM = DASHBOARD_CALENDAR_YEAR;
+    let DEFAULT_DASHBOARD_YEAR = String(DEFAULT_DASHBOARD_YEAR_NUM);
     let targetData = null;
     let targetDataSource = 'default';
+    let targetRequestSequence = 0;
     const TARGET_BUSINESS_METRICS = ['整体', '经代', '转型业务', 'OTO', '证保', '蚁桥'];
     const TARGET_QUARTER_FACTORS = [0.22, 0.25, 0.26, 0.27];
     const TARGET_MONTH_FACTORS = [0.07,0.07,0.08,0.08,0.09,0.09,0.08,0.08,0.09,0.09,0.09,0.09];
@@ -17,10 +19,29 @@
     }
 
     function buildRecentYearOptions(selectedYear) {
-      return [0, 1, 2].map(offset => {
-        const year = DEFAULT_DASHBOARD_YEAR_NUM - offset;
-        return `<option value="${year}" ${String(selectedYear) === String(year) ? 'selected' : ''}>${year}年</option>`;
-      }).join('');
+      const years = new Set([DASHBOARD_CALENDAR_YEAR, DASHBOARD_CALENDAR_YEAR - 1, DASHBOARD_CALENDAR_YEAR - 2,
+        DEFAULT_DASHBOARD_YEAR_NUM, Number(selectedYear)]);
+      return [...years].filter(year => Number.isInteger(year) && year >= 2000 && year <= 2100)
+        .sort((a, b) => b - a)
+        .map(year => `<option value="${year}" ${String(selectedYear) === String(year) ? 'selected' : ''}>${year}年</option>`)
+        .join('');
+    }
+
+    async function configureDashboardInitialYear() {
+      try {
+        const health = await fetchJson('/api/health');
+        const latestPeriod = Number(health.checks?.database?.latest_period);
+        const year = Math.floor(latestPeriod / 100);
+        const month = latestPeriod % 100;
+        if (!Number.isInteger(latestPeriod) || year < 2000 || year > 2100 || month < 1 || month > 12) return;
+        DEFAULT_DASHBOARD_YEAR_NUM = year;
+        DEFAULT_DASHBOARD_YEAR = String(year);
+        selectedYear = DEFAULT_DASHBOARD_YEAR;
+        selectedTeamYear = DEFAULT_DASHBOARD_YEAR;
+        payPeriodFilters.year = DEFAULT_DASHBOARD_YEAR;
+      } catch (e) {
+        // The regular dashboard requests still run if health metadata is unavailable.
+      }
     }
 
     function populateDashboardYearSelects() {
@@ -48,7 +69,7 @@
       categories.forEach(cat => {
         data.categories[cat.key] = { name: cat.name, color: cat.color, metrics: {} };
         TARGET_BUSINESS_METRICS.forEach((m, i) => {
-          const yearVal = cat.yearTargets[i];
+          const yearVal = allowLocalTargetCache() ? cat.yearTargets[i] : 0;
           data.categories[cat.key].metrics[m] = {
             year: yearVal,
             quarter: distributeByFactors(yearVal, TARGET_QUARTER_FACTORS),
@@ -282,8 +303,10 @@
 
     async function fetchTargetData(year) {
       const desiredYear = parseInt(year || targetData?.year || selectedYear || DEFAULT_DASHBOARD_YEAR_NUM);
+      const sequence = ++targetRequestSequence;
       try {
         const data = unwrapApiResponse(await fetchJson(`/api/targets?year=${desiredYear}`, { method: 'GET' }));
+        if (sequence !== targetRequestSequence) return false;
         const hasServerTarget = !!(data && data.categories);
         const completeServerTarget = hasCompleteServerTarget(data);
         targetData = normalizeTargetData(hasServerTarget ? data : createDefaultTargetData(desiredYear), desiredYear);
@@ -293,6 +316,7 @@
         }
         return true;
       } catch(e) {
+        if (sequence !== targetRequestSequence) return false;
         loadTargetData(desiredYear);
         return false;
       }

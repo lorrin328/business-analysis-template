@@ -8,7 +8,7 @@
     QUARTER_LABELS: ['Q1', 'Q2', 'Q3', 'Q4'],
     QUARTER_MONTHS: { 1: [1, 2, 3], 2: [4, 5, 6], 3: [7, 8, 9], 4: [10, 11, 12] },
 
-    DEFAULT_YEAR: 2026,
+    DEFAULT_YEAR: Number(new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Asia/Shanghai' }).format(new Date())),
     DEFAULT_MONTH: 4,
     DEFAULT_QUARTER: 2,
 

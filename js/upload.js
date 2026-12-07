@@ -243,37 +243,15 @@
     });
   }
 
-  function _refreshAfterUpload(year) {
-    // 上传成功后刷新全部数据，与 init() 链路一致
-    var y = year || 2026;
+  async function _refreshAfterUpload(year) {
     window.__apiRefreshNonce = Date.now();
-    if (window.fetchTargetData) { window.fetchTargetData(y); }
-    if (window.loadYearFromApi) {
-      window.loadYearFromApi(String(y), { updateKpi: true, updateProduct: true }).then(function (ok) {
-        if (ok) {
-          if (window.refreshPlatformChart) { window.refreshPlatformChart(); }
-          if (window.productChart && window.getPieOption && typeof window.currentPieType !== 'undefined') {
-            window.productChart.setOption(window.getPieOption(window.currentPieType), true);
-          }
-          if (window.teamChart && window.getTeamOption) {
-            window.teamChart.setOption(window.getTeamOption(), true);
-          }
-        }
-      });
-    }
-    if (window.fetchPayPeriodData) { window.fetchPayPeriodData(String(y)); }
-    if (window.updateCutoffLabel) { window.updateCutoffLabel(String(y)); }
-    if (window.updateKPICards) { window.updateKPICards(); }
-    if (window.fetchOrgKpiData) { window.fetchOrgKpiData(y); }
+    if (window.selectDashboardYear) await window.selectDashboardYear(String(year));
   }
 
   function _currentDashboardYear() {
     var candidates = [
-      window.currentYear,
-      window.selectedYear,
-      window.DEFAULT_DASHBOARD_YEAR_NUM,
-      window.DEFAULT_DASHBOARD_YEAR,
-      new Date().getFullYear()
+      document.getElementById('yearSelect')?.value,
+      window.currentYear
     ];
     for (var i = 0; i < candidates.length; i += 1) {
       var value = Number(candidates[i]);
@@ -281,7 +259,7 @@
         return value;
       }
     }
-    return 2026;
+    return window.CONSTANTS?.DEFAULT_YEAR || new Date().getFullYear();
   }
 
   function _pickRefreshYear(years) {
@@ -422,7 +400,7 @@
       _setAllInfos(integrityPrefix + uploadedCount + ' 个文件' +
         (skippedCount > 0 ? ' (' + skippedCount + ' 个已跳过)' : '') +
         (result.status === 'skipped' ? '，所选文件与历史成功导入文件完全相同，聚合表未重写' : '，已重新写入并刷新看板数据') + errorNote);
-      _refreshAfterUpload(uploadYear);
+      await _refreshAfterUpload(uploadYear);
 
     } catch (e) {
       if (resultKnown) {

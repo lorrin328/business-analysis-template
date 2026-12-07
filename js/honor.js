@@ -976,8 +976,9 @@
   }
 
   async function recalculate() {
-    const year = Number(document.getElementById('honorYear').value || 2026);
-    const month = Number(document.getElementById('honorMonth').value || 12);
+    const period = selectedPeriod();
+    if (!period) throw new Error('请选择有数据的星钻月份');
+    const { year, month } = period;
     const asOf = document.getElementById('honorAsOf')?.value || '';
     setStatus('正在重新测算...');
     const result = await api('/api/honor/recalculate', {

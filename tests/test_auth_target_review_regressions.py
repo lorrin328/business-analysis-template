@@ -32,7 +32,7 @@ def _targets():
     {"password": "Updated-test-password-2026!"},
     {"username": "renamed_senior"},
     {"isActive": False},
-    {"permissions": {"market_analysis": False}},
+    {"permissions": {"branch_analysis": False}},
 ])
 def test_partial_account_patch_preserves_custom_permissions(auth_db, patch):
     client = TestClient(app)
@@ -48,7 +48,7 @@ def test_partial_account_patch_preserves_custom_permissions(auth_db, patch):
     assert permissions["excel_export"] is False
     assert permissions["kpi"] is True
     if "permissions" in patch:
-        assert permissions["market_analysis"] is False
+        assert permissions["branch_analysis"] is False
 
 
 def test_authentication_is_reused_only_within_request(auth_db, monkeypatch):

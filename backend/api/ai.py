@@ -24,7 +24,6 @@ from config.version import get_app_version, get_semver
 from db import get_kpi_data, get_org_kpi_data
 from db.repositories.target import get_target_config
 from db.repositories.team_enhanced import get_team_enhanced_analysis
-from market_analysis.repository import MarketAnalysisRepository
 from services.audit_log import log_operation
 from services.response import response_meta, success_response
 from services.ai_raw_data import ImportChangedError, list_raw_datasets, read_raw_page
@@ -458,26 +457,6 @@ def ai_project_context(user=Depends(require_ai_readonly)):
     return success_response(data, meta=response_meta(metric="ai-project-context", data_source="project config"))
 
 
-@router.get("/market-reports")
-def ai_market_reports(limit: int = Query(24, ge=1, le=100), user=Depends(require_ai_readonly)):
-    _require_raw_permission(user)
-    _require_ai_permission(user, "market_analysis")
-    reports = MarketAnalysisRepository().history(limit=limit)
-    _log_ai("ai_market_reports_read", user, {"limit": limit})
-    return success_response(reports, meta=response_meta(metric="ai-market-reports", data_source="published market reports"))
-
-
-@router.get("/market-reports/{report_id}")
-def ai_market_report(report_id: str, user=Depends(require_ai_readonly)):
-    _require_raw_permission(user)
-    _require_ai_permission(user, "market_analysis")
-    report = MarketAnalysisRepository().get(report_id)
-    if not report:
-        raise HTTPException(status_code=404, detail="未找到该期市场研判报告")
-    _log_ai("ai_market_report_read", user, {"reportId": report_id})
-    return success_response(report, meta=response_meta(metric="ai-market-report", data_source="published market reports"))
-
-
 def _raw_meta():
     return response_meta(
         metric="ai-raw-data", data_source="Daily-import SQLite source tables",
@@ -566,18 +545,6 @@ def ai_openapi(request: Request):
                 "operationId": "readProjectContext",
                 "summary": "Read project scope, business lines and calculation guidance",
                 "responses": {"200": {"description": "Project and metric context"}},
-            }},
-            "/api/ai/market-reports": {"get": {
-                "operationId": "listPublishedMarketReports",
-                "summary": "List published market research reports",
-                "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer", "default": 24, "minimum": 1, "maximum": 100}}],
-                "responses": {"200": {"description": "Published report summaries"}},
-            }},
-            "/api/ai/market-reports/{report_id}": {"get": {
-                "operationId": "readPublishedMarketReport",
-                "summary": "Read one published market research report",
-                "parameters": [{"name": "report_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                "responses": {"200": {"description": "Published report"}, "404": {"description": "Report not found"}},
             }},
             "/api/ai/business-datasets": {"get": {
                 "operationId": "listBusinessDatasets",

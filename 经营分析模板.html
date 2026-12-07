@@ -7,17 +7,17 @@
   <link rel="stylesheet" href="/css/analysis-common.css?v=20260923">
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
   <link rel="stylesheet" href="css/tokens.css?v=1.0.153">
-  <script src="js/constants.js?v=1.0.153-6b01c3610050"></script>
+  <script src="js/constants.js?v=1.0.172-af68c13e4857"></script>
   <script src="js/format-utils.js"></script>
   <script src="js/month-multi-select.js?v=1.0.120"></script>
   <script src="js/api-client.js?v=1.0.116"></script>
-  <script src="js/auth-ui.js?v=1.0.166-2e6ec8b300a6"></script>
+  <script src="js/auth-ui.js?v=1.0.172-b90f976da57b"></script>
   <script src="js/export-excel.js?v=1.0.116"></script>
   <script src="js/dashboard-config.js?v=1.0.116"></script>
-  <script src="js/upload.js?v=1.0.168-b759246d5f35"></script>
-  <script src="js/target-modal.js?v=1.0.153-ce612293af85"></script>
+  <script src="js/upload.js?v=1.0.172-28a580524fa6"></script>
+  <script src="js/target-modal.js?v=1.0.172-81ec8b8051e9"></script>
   <script src="js/dashboard-actions.js?v=1.0.116"></script>
-  <script src="js/kpi-cards.js?v=1.0.146-29880f1034df"></script>
+  <script src="js/kpi-cards.js?v=1.0.172-92cdbb8a42e2"></script>
   <script src="js/platform-trend.js?v=1.0.170-5d8cab1e8a1a"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -1399,7 +1399,7 @@
       <div class="header-left">
         <div class="logo">太平人寿 <span>经营分析看板</span></div>
         <span class="tag">网电多元条线</span>
-        <span class="tag" style="color: var(--success); border-color: rgba(var(--up-rgb),0.3); background: rgba(var(--up-rgb),0.1);">v1.0.171</span>
+        <span class="tag" style="color: var(--success); border-color: rgba(var(--up-rgb),0.3); background: rgba(var(--up-rgb),0.1);">v1.0.172</span>
       </div>
       <div class="header-right">
         <nav class="primary-nav" aria-label="主要页面">
@@ -1409,7 +1409,6 @@
           <button class="chart-btn" type="button" data-permission="customer_analysis" data-dashboard-action="navigate" data-dashboard-href="/customer-analysis">客户分析</button>
           <button class="chart-btn" type="button" data-permission="honor_view" data-dashboard-action="navigate" data-dashboard-href="/honor">荣誉体系</button>
           <button class="chart-btn" type="button" data-dashboard-action="navigate" data-dashboard-href="/tax-calculator">税优测算</button>
-          <button class="chart-btn" type="button" data-permission="market_analysis" data-dashboard-action="navigate" data-dashboard-href="/market-analysis.html">市场研判</button>
           <button class="chart-btn" type="button" hidden data-admin-only data-dashboard-action="navigate" data-dashboard-href="/product-center">产品研究中心</button>
         </nav>
         <button class="chart-btn header-recalculate" type="button" id="recalcBtn" data-dashboard-action="recalculate">重新计算</button>
@@ -1418,6 +1417,7 @@
           <div class="header-tools">
             <button class="chart-btn" type="button" data-permission="permission_admin" data-dashboard-action="open-permission-admin">权限管理</button>
             <button class="chart-btn" type="button" data-permission="permission_admin" data-dashboard-action="open-operation-logs">操作日志</button>
+            <button class="chart-btn" type="button" hidden data-admin-only data-dashboard-action="navigate" data-dashboard-href="/data-backup">数据备份</button>
             <button class="chart-btn" type="button" data-permission="personnel_management" data-dashboard-action="navigate" data-dashboard-href="/personnel-management.html">人员管理</button>
             <button class="chart-btn" type="button" id="exportExcelBtn" data-permission="excel_export" data-dashboard-action="export-excel">导出 Excel</button>
             <button class="chart-btn" type="button" data-permission="product_config" data-dashboard-action="open-product-config">参数设置</button>
@@ -2007,22 +2007,20 @@
   </script>
   <script src="js/product-config-modal.js?v=1.0.116"></script>
   <script>
-    // KPI card rendering lives in js/kpi-cards.js?v=1.0.146-29880f1034df
-
-    // ========== 机构维度 KPI ==========
+    // KPI card rendering lives in js/kpi-cards.js
     // Organization analysis lives in js/org-analysis.js
-    // KPI detail modal content lives in js/kpi-modal-content.js?v=1.0.153-db2b8afd691f
+    // KPI detail modal content lives in js/kpi-modal-content.js
     // Local fallback seed data lives in js/seed-data.js
   </script>
-  <script src="js/kpi-modal-content.js?v=1.0.153-db2b8afd691f"></script>
+  <script src="js/kpi-modal-content.js?v=1.0.172-ece5d5550c31"></script>
   <script>
     // API integration lives in js/data-integration.js
   </script>
   <script src="js/org-analysis.js?v=1.0.170-bc4eb4bd21fd"></script>
   <script src="js/seed-data.js?v=1.0.116"></script>
   <script src="js/platform-seed-data.js?v=1.0.116"></script>
-  <script src="js/data-integration.js?v=1.0.170-824331b3e11c"></script>
-  <script src="js/platform-trend-main.js?v=1.0.170-762e89527fc0"></script>
+  <script src="js/data-integration.js?v=1.0.172-f4c8ad2be050"></script>
+  <script src="js/platform-trend-main.js?v=1.0.172-12a7dc7ae584"></script>
   <script>
   </script>
   <script src="js/product-analysis.js?v=1.0.168-d9dee1c360d2"></script>
@@ -2045,6 +2043,7 @@
     (async function init() {
       await requireAuthenticatedUser();
       applyPermissionVisibility();
+      await configureDashboardInitialYear();
       populateDashboardYearSelects();
       await loadDashboardConfig();
       await fetchTargetData(DEFAULT_DASHBOARD_YEAR_NUM);

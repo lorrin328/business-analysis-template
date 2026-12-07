@@ -62,6 +62,9 @@ function getContractModalContent(type, kpi) {
 
 function getModalContent(type) {
       const currentKpi = apiData.kpi || {};
+      if (currentKpi.data_available === false) {
+        return { title: '指标详情', body: '<p>该年度暂无已导入数据。</p>' };
+      }
       const contractContent = getContractModalContent(type, currentKpi);
       if (contractContent) return contractContent;
       if (!window.ALLOW_LOCAL_FALLBACK) {

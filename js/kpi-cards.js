@@ -9,6 +9,23 @@
         const tm = teamMock[year];
         if (!pm && !apiData.kpi) return;
         const kpi = apiData.kpi;
+        if (kpi?.data_available === false) {
+          window.document.querySelectorAll('.kpi-card').forEach(card => {
+            card.dataset.targetTrust = 'unverified';
+            const value = card.querySelector('.kpi-big-value');
+            const meta = card.querySelector('.kpi-bottom-meta');
+            if (value) {
+              value.textContent = '—';
+              value.removeAttribute('title');
+            }
+            if (meta) meta.textContent = '该年度暂无已导入数据';
+          });
+          const banner = document.getElementById('targetTrustBanner');
+          if (banner) banner.hidden = true;
+          const status = document.getElementById('targetSourceStatus');
+          if (status) status.textContent = targetSourceLabel();
+          return;
+        }
         const hasApiKpi = kpi && String(kpi.year) === year && kpi.qj_premium;
         const period = kpi?.period || {};
         const targetMode = period.targetMode || 'year';

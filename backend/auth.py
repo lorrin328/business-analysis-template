@@ -42,7 +42,6 @@ MODULE_KEYS = [
     "honor_upload",
     "branch_analysis",
     "customer_analysis",
-    "market_analysis",
     "ai_raw_data",
 ]
 
@@ -75,7 +74,6 @@ ROLE_DEFAULT_PERMISSIONS = {
         "honor_upload": False,
         "branch_analysis": False,
         "customer_analysis": False,
-        "market_analysis": False,
         "ai_raw_data": False,
     },
 }

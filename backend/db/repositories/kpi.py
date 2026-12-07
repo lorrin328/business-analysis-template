@@ -403,6 +403,7 @@ def get_kpi_data(
         result = {
             'year': year,
             'month': query_month,
+            'data_available': bool(available_cutoffs or period_context['latestDataDate']),
             'data_cutoff': data_cutoff,
             'daily_cutoff': {
                 'month': ytd_end_month,

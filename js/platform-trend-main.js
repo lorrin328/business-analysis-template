@@ -506,7 +506,10 @@
         yAxis: { type: 'value' },
         series: []
       });
-      if (!platformMock[year]) return emptyOption('暂无该年份数据');
+      const kpi = typeof apiData !== 'undefined' ? apiData.kpi : null;
+      if (!platformMock[year] || (Number(kpi?.year) === year && kpi.data_available === false)) {
+        return emptyOption('暂无该年份数据');
+      }
       if (!selectedKeys.length) return emptyOption('请选择业务系列');
       if (!selectedPlatformOrgNames().length && !selectedSeries['经代']) return emptyOption('请选择机构');
       if (hasJingdaiPlatformFilter() && (jingdaiPlatformLoadFailed || !jingdaiPlatformCache[year]
@@ -660,21 +663,7 @@
     }
 
     async function switchYear(value) {
-      selectedYear = value;
-      clearDashboardApiCache();
-      const generation = dashboardLoadGeneration;
-      await loadYearFromApi(value, { updateKpi: true, updateProduct: true });
-      if (generation !== dashboardLoadGeneration) return;
-      updateCutoffLabel(value);
-      updatePlatformScopeNote();
-      renderPlatformMonthFilter();
-      await refreshPlatformChart();
-      productChart.setOption(getPieOption(currentPieType), true);
-      payPeriodFilters.year = value;
-      if (typeof renderPayPeriodTimeControls === 'function') renderPayPeriodTimeControls();
-      if (typeof renderProductMonthFilter === 'function') renderProductMonthFilter();
-      fetchPayPeriodData(value);
-      fetchOrgKpiData(value);
+      await selectDashboardYear(value);
     }
 
     async function switchTimeDim(btn, dim) {

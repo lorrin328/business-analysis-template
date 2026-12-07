@@ -47,7 +47,7 @@ function harness() {
   };
   const context = { window, document, rendered };
   vm.createContext(context);
-  const source = fs.readFileSync(path.join(__dirname, '../js/market-analysis.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../docs/archives/market-analysis/market-analysis.js'), 'utf8');
   // Execute production request/selection logic; replace only presentation renderers.
   const exposed = source.replace('})(window, document);', `
     renderReport = report => rendered.push(report.reportId);

@@ -119,6 +119,16 @@ test('preview is separate and explicit confirmation carries manifest and mode on
   assert.equal(h.requests.length, 2);
 });
 
+test('the first import for the new year reloads that year', async () => {
+  const h = harness();
+  const switched = [];
+  h.window.selectDashboardYear = async year => switched.push(year);
+  await readyToImport(h);
+  h.responses.push(response({ status: 'success', uploaded: ['performance'], data_years: [2027] }));
+  await h.window.confirmUpload();
+  assert.deepEqual(switched, ['2027']);
+});
+
 test('supplement mode excludes and clears all non-performance file selections', async () => {
   const h = harness();
   for (let i = 1; i <= 4; i++) h.select(i);

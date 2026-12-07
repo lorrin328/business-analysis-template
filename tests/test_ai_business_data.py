@@ -65,7 +65,7 @@ def test_business_access_needs_detail_and_module_permission(auth_db, monkeypatch
     service = {"Authorization": "Bearer aggregate-only-test-token"}
     assert client.get("/api/ai/business-datasets", headers=service).status_code == 403
     assert client.get("/api/ai/analyze/target_values", headers=service).status_code == 403
-    assert client.get("/api/ai/market-reports", headers=service).status_code == 403
+    assert client.get("/api/ai/market-reports", headers=service).status_code == 404
     user_id = approved_user(client, "analyst", "test-pass-123")["user"]["id"]
     headers = _headers("analyst", "test-pass-123")
     assert client.get("/api/ai/business-data/target_values", headers=headers).status_code == 403

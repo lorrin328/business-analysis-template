@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>数据备份 · 经营分析看板</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/analysis-common.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f3f6fa; color: #172337; font: 16px/1.6 system-ui, sans-serif; }
+    header { padding: .9rem max(1.25rem, calc((100vw - 760px) / 2)); background: #11243d; color: white; }
+    header a { color: white; }
+    main { max-width: 800px; margin: 2rem auto; padding: 0 1.25rem; }
+    h1 { margin: 0 0 .5rem; font-size: clamp(1.65rem, 5vw, 2.25rem); }
+    h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+    p { margin: .5rem 0 1rem; }
+    .panel { padding: clamp(1.25rem, 4vw, 2rem); border: 1px solid #d7e0ea; border-radius: .75rem; background: white; }
+    .muted { color: #526279; }
+    form { display: grid; gap: .9rem; }
+    label { display: grid; gap: .35rem; font-weight: 600; }
+    input, select, button { font: inherit; border: 1px solid #8d9eb2; border-radius: .4rem; padding: .55rem .75rem; }
+    input, select { width: 100%; color: inherit; background: white; min-width: 0; }
+    button { justify-self: start; color: white; background: #1657a2; border-color: #1657a2; cursor: pointer; font-weight: 650; }
+    button:disabled { opacity: .65; cursor: default; }
+    #backupStatus { margin-top: 1.4rem; padding-top: 1rem; border-top: 1px solid #d7e0ea; overflow-wrap: anywhere; }
+    #backupStatus p, #backupStatus dl { margin-bottom: 0; }
+    #backupStatus dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .8rem; }
+    #backupStatus dd { margin: 0; }
+    #backupStatus[data-state="failed"] h2 { color: #9b302b; }
+    #backupStatus[data-state="success"] h2 { color: #156545; }
+    #selectedDirectory { display: block; overflow-wrap: anywhere; font-weight: 400; font-size: .9rem; }
+    @media (max-width: 520px) {
+      #backupStatus dl { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+      #backupStatus dd + dt { margin-top: .45rem; }
+    }
+    [hidden] { display: none !important; }
+  </style>
+  <script defer src="/js/api-client.js"></script>
+  <script defer src="/js/data-backup.js?v=1.0.172"></script>
+</head>
+<body>
+  <header><a href="/">返回经营看板</a></header>
+  <main>
+    <h1>数据备份</h1>
+    <section id="authGate" class="panel" aria-label="管理员登录">
+      <form id="loginForm">
+        <label>用户名<input id="username" autocomplete="username" required maxlength="100"></label>
+        <label>密码<input id="password" type="password" autocomplete="current-password" required></label>
+        <button id="loginButton" type="submit">管理员登录</button>
+      </form>
+      <p id="authMessage" class="muted" role="status">请使用管理员账号登录。</p>
+    </section>
+    <section id="workspace" class="panel" hidden aria-label="创建备份">
+      <p class="muted">为当前经营数据库创建一份一致性快照。单个 ZIP 内含 SQLite 数据库和校验清单，保存在服务器所选目录。</p>
+      <form id="backupForm">
+        <label for="backupRoot">服务器备份目录
+          <select id="backupRoot" required aria-describedby="selectedDirectory pathHint"></select>
+          <output for="backupRoot" id="selectedDirectory" class="muted"></output>
+        </label>
+        <label for="backupFolder">子目录（可选）
+          <input id="backupFolder" maxlength="64" placeholder="例如 年末留档" aria-describedby="pathHint">
+        </label>
+        <small id="pathHint" class="muted">填写名称可选用或创建子目录。服务器配置的其他磁盘会出现在目录列表中。</small>
+        <button id="backupButton" type="submit" disabled>生成 ZIP 备份</button>
+      </form>
+      <section id="backupStatus" role="status" aria-live="polite" hidden>
+        <h2 id="statusTitle"></h2>
+        <p id="statusMessage" class="muted"></p>
+        <dl id="backupDetails" hidden>
+          <dt>保存路径</dt><dd id="resultPath"></dd>
+          <dt>文件大小</dt><dd id="resultSize"></dd>
+          <dt>完成时间</dt><dd id="resultTime"></dd>
+          <dt>数据库 SHA-256</dt><dd id="resultHash"></dd>
+        </dl>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

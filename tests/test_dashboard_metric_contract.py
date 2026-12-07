@@ -181,3 +181,19 @@ def test_browser_metric_contract_behavior():
         pytest.skip("Node is required for browser behavior test")
     root = Path(__file__).resolve().parents[1]
     subprocess.run([node, str(root / "tests" / "dashboard_metrics.test.cjs")], cwd=root, check=True, capture_output=True, text=True)
+
+
+def test_repository_distinguishes_a_new_year_without_data_from_zero_net_premium(tmp_path, monkeypatch):
+    import db.connection as connection
+    from db.repositories.kpi import get_kpi_data
+    from db.schema import init_db
+    monkeypatch.setattr(connection, "DB_PATH", str(tmp_path / "rollover.db"))
+    init_db()
+    assert get_kpi_data(2027)["data_available"] is False
+    with connection.get_db() as conn:
+        conn.execute("INSERT INTO agg_performance(year, month, channel, qj_premium) VALUES (2027, 1, '证保', 0)")
+        conn.commit()
+
+    result = get_kpi_data(2027)
+    assert result["data_available"] is True
+    assert result["qj_premium"]["total"] == 0

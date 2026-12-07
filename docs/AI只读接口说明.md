@@ -2,7 +2,7 @@
 
 ## 一、定位
 
-本接口用于让 ChatGPT、自定义 GPT 或其他外部 AI 工具读取经营分析看板数据。除原有汇总接口和四类日常导入原始明细外，现支持业务表目录、授权分页读取、受控分组统计、项目口径说明和已发布市场研判报告。接口只读，不允许导入 Excel、重新计算、设置目标、参数设置或权限管理。
+本接口用于让 ChatGPT、自定义 GPT 或其他外部 AI 工具读取经营分析看板数据。除原有汇总接口和四类日常导入原始明细外，现支持业务表目录、授权分页读取、受控分组统计和项目口径说明。接口只读，不允许导入 Excel、重新计算、设置目标、参数设置或权限管理。
 
 2026-09-12：原始明细能力已随v1.0.155部署并通过公网验收，下列新增地址已可使用。管理员可直接读取，其他账号需开通“AI原始明细读取”。
 
@@ -42,7 +42,7 @@ Authorization: Basic <用户名:密码的Base64编码>
 Authorization: Bearer <登录返回的会话Token>
 ```
 
-为避免中断现有自动市场研判服务，仍兼容服务器受保护环境文件中的`AI_READONLY_TOKEN`：
+仍兼容服务器受保护环境文件中的`AI_READONLY_TOKEN`。
 
 ```http
 Authorization: Bearer <AI_READONLY_TOKEN>
@@ -63,7 +63,6 @@ Authorization: Bearer <AI_READONLY_TOKEN>
 | `GET /api/ai/business-datasets` | 列出当前账号可读的全部已登记业务数据集和实时字段 | 否 |
 | `GET /api/ai/business-data/{dataset}` | 按游标分页读取已登记业务表，可选列与范围/集合筛选 | 否 |
 | `GET /api/ai/analyze/{dataset}` | 按最多三个字段分组，做计数、合计、均值、最小/最大值统计 | 否 |
-| `GET /api/ai/market-reports`、`/market-reports/{report_id}` | 列出和读取已发布市场研判报告 | 否 |
 | `GET /api/ai/raw-datasets` | 列出四类日常导入表是否可用、全部字段名称和数据库类型 | 否 |
 | `GET /api/ai/raw-data/{dataset}` | 分页读取全部原始字段，可选列及精确筛选 | 否 |
 | `GET /api/ai/openapi.json` | 返回 AI 只读 OpenAPI 描述 | 否 |
@@ -130,7 +129,7 @@ GET /api/ai/dashboard-snapshot?year=2026
 
 默认导入按上传数据覆盖的完整月份替换旧明细，保留其他月份，并非保存历次上传的每个版本。原始API返回当前SQLite值，不再额外修改字段名、换算万元或将null补成零。不得把原始金额与看板万元直接混用。
 
-原 `/raw-data` 接口仍只开放上述四张表；新的 `/business-data` 接口还覆盖当前 SQLite 中明确登记的 KPI/机构/产品/交期/队伍/职拓聚合、目标、产品配置、荣誉、网点、历史对账与客户业务表。`/business-datasets` 以实时 schema 返回实际可用性和列名。账号、会话、权限、操作日志、数据库迁移、导入文件路径及临时分期库不属于业务数据开放范围；未入库的 Excel 内容也无法通过接口读取。市场研判报告存于独立受管文件目录，通过 `/market-reports` 读取。
+原 `/raw-data` 接口仍只开放上述四张表；新的 `/business-data` 接口还覆盖当前 SQLite 中明确登记的 KPI/机构/产品/交期/队伍/职拓聚合、目标、产品配置、荣誉、网点、历史对账与客户业务表。`/business-datasets` 以实时 schema 返回实际可用性和列名。账号、会话、权限、操作日志、数据库迁移、导入文件路径及临时分期库不属于业务数据开放范围；未入库的 Excel 内容也无法通过接口读取。市场研判模块下线后，历史报告保留在服务器受管目录。
 
 ### 调用步骤
 

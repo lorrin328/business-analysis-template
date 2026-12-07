@@ -229,6 +229,11 @@
       const period = apiData?.kpi?.period;
       syncDashboardAsOf(asOfContext, period);
       syncDashboardRangeControls(year);
+      if (apiData?.kpi?.data_available === false) {
+        el.textContent = `统计范围：${year}年暂无已导入数据`;
+        if (note) note.style.display = 'none';
+        return;
+      }
       if (note) {
         const precision = dashboardRange.precision || {};
         const precisionText = precision.premium === 'day'
@@ -284,10 +289,12 @@
       const monthInput = document.getElementById('dashboardRangeMonth');
       const startInput = document.getElementById('dashboardRangeStart');
       const endInput = document.getElementById('dashboardRangeEnd');
-      if (yearSelect && !yearSelect.options.length && typeof buildRecentYearOptions === 'function') {
-        yearSelect.innerHTML = buildRecentYearOptions(year || selectedYear || DEFAULT_DASHBOARD_YEAR);
+      const currentYear = String(year || selectedYear || DEFAULT_DASHBOARD_YEAR);
+      if (yearSelect && !Array.from(yearSelect.options).some(option => option.value === currentYear)
+          && typeof buildRecentYearOptions === 'function') {
+        yearSelect.innerHTML = buildRecentYearOptions(currentYear);
       }
-      if (yearSelect) yearSelect.value = String(year || dashboardRange.year || selectedYear || DEFAULT_DASHBOARD_YEAR);
+      if (yearSelect) yearSelect.value = currentYear;
       if (typeSelect) typeSelect.value = dashboardRange.rangeType || 'ytd';
       if (monthInput && dashboardRange.endDate) monthInput.value = dashboardRange.endDate.slice(0, 7);
       if (startInput) startInput.value = dashboardRange.startDate || '';
@@ -317,12 +324,22 @@
       selectedAsOf = endDate || null;
       window.selectedAsOf = selectedAsOf;
       window.dashboardRange = { ...dashboardRange };
+      await refreshDashboardRange(year);
+    }
+    window.applyDashboardRange = applyDashboardRange;
+
+    async function refreshDashboardRange(year) {
       clearDashboardApiCache();
       const generation = dashboardLoadGeneration;
       const platformYear = String(year);
       selectedYear = platformYear;
       const mainYearSelect = document.getElementById('yearSelect');
-      if (mainYearSelect) mainYearSelect.value = platformYear;
+      if (mainYearSelect) {
+        if (!Array.from(mainYearSelect.options).some(option => option.value === platformYear)) {
+          mainYearSelect.innerHTML = buildRecentYearOptions(platformYear);
+        }
+        mainYearSelect.value = platformYear;
+      }
       await fetchTargetData(platformYear);
       if (generation !== dashboardLoadGeneration) return;
       if (selectedTeamYear && selectedTeamYear !== platformYear) {
@@ -344,7 +361,13 @@
       await fetchOrgKpiData(platformYear);
       updateKPICards();
     }
-    window.applyDashboardRange = applyDashboardRange;
+
+    async function selectDashboardYear(year) {
+      selectedAsOf = null;
+      syncDashboardAsOf(null, { rangeType: 'ytd', targetMode: 'year' });
+      await refreshDashboardRange(year);
+    }
+    window.selectDashboardYear = selectDashboardYear;
 
     function bindDashboardAsOfControl() {
       const control = document.getElementById('dataCutoffControl');

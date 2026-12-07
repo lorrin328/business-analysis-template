@@ -21,6 +21,28 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+test('Beijing new year is selectable while startup follows the latest imported operating year', async () => {
+  const c = context('', {
+    Date: class extends Date { constructor() { super('2026-12-31T16:00:00Z'); } },
+    selectedYear: '', selectedTeamYear: '', payPeriodFilters: {},
+    fetchJson: async () => ({ checks: { database: { latest_period: 202612 } } })
+  });
+  c.window = c;
+  vm.runInContext(read('constants') + '\n' + read('target-modal'), c);
+  await c.configureDashboardInitialYear();
+  assert.equal(c.CONSTANTS.DEFAULT_YEAR, 2027);
+  assert.equal(c.selectedYear, '2026');
+  assert.equal(c.selectedTeamYear, '2026');
+  assert.equal(c.payPeriodFilters.year, '2026');
+  assert.match(c.buildRecentYearOptions(c.selectedYear), /value="2027"/);
+  assert.match(c.buildRecentYearOptions(c.selectedYear), /value="2026" selected/);
+  assert.equal(c.createDefaultTargetData(2027).categories.qjPremium.metrics['整体'].year, 0);
+
+  c.fetchJson = async () => ({ checks: { database: { latest_period: 202701 } } });
+  await c.configureDashboardInitialYear();
+  assert.equal(c.selectedYear, '2027');
+});
+
 test('payment empty business/channel/organization choices remain explicit', () => {
   const filters = { transform: false, jingdai: false, channels: { OTO: false, '证保': false, '蚁桥': false },
     orgs: { all: false, '上海': false }, jingdaiOrgs: { A: false, B: false }, orgsInitialized: true, metric: 'qj' };

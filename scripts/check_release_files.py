@@ -3,7 +3,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-FORBIDDEN_PARTS = {'.venv', 'venv', '__pycache__', 'node_modules', 'excel', 'backups', 'market_analysis_data'}
+FORBIDDEN_PARTS = {'.venv', 'venv', '__pycache__', 'node_modules', 'excel', 'backups', 'data-backups', 'market_analysis_data'}
 
 
 def disallowed(path: str) -> bool:

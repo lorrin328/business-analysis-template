@@ -8,6 +8,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(ROOT, "backend"))
 
 from services.cutoff_policy import (
+    build_as_of_context,
     build_period_context,
     build_source_cutoff_policy,
     channel_cutoff_filter_sql,
@@ -40,6 +41,24 @@ def test_period_context_supports_ytd_month_day_and_custom_ranges():
     assert (custom["startDate"], custom["endDate"]) == ("2026-06-20", "2026-07-13")
     assert custom["comparison"] == {"startDate": "2025-06-20", "endDate": "2025-07-13"}
     assert custom["precision"]["headcount"] == "month"
+
+
+def test_january_rollover_keeps_cutoffs_in_the_selected_year():
+    conn = _period_conn()
+    conn.execute("INSERT INTO agg_daily_performance VALUES (2026, 12, 31, 'OTO')")
+    today = date(2027, 1, 1)
+
+    prior = build_period_context(conn, 2026, today=today)
+    pending = build_period_context(conn, 2027, today=today)
+    assert prior["endDate"] == "2026-12-31"
+    assert pending["endDate"] == "2027-01-01"
+    assert pending["latestDataDate"] is None
+
+    conn.execute("INSERT INTO agg_daily_performance VALUES (2027, 1, 1, 'OTO')")
+    first_day = build_as_of_context(conn, 2027, today=today)
+    assert first_day["latestDataDate"] == "2027-01-01"
+    assert first_day["options"] == ["2027-01-01"]
+    assert build_period_context(conn, 2027, today=date(2027, 1, 2))["comparison"]["endDate"] == "2026-01-01"
 
 
 def test_cutoff_policy_keeps_source_cutoffs_and_exposes_common_cutoff():

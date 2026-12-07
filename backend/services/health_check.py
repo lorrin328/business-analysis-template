@@ -46,7 +46,9 @@ def _latest_period(conn) -> int | None:
     periods: list[int] = []
     for table in ["agg_daily_performance", "agg_jingdai_daily", "agg_performance", "agg_jingdai"]:
         try:
-            row = conn.execute(f"SELECT MAX(year * 100 + month) AS period FROM {table}").fetchone()
+            row = conn.execute(
+                f"SELECT year * 100 + month AS period FROM {table} ORDER BY year DESC, month DESC LIMIT 1"
+            ).fetchone()
         except sqlite3.Error:
             continue
         if row and row["period"]:

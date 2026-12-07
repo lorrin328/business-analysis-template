@@ -7,8 +7,6 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-import api.market_analysis as market_analysis_api
-from auth import get_current_user
 from main import app
 from market_analysis.insights import build_report_metrics, build_runtime_assessment
 from market_analysis.repository import MarketAnalysisRepository
@@ -471,66 +469,22 @@ def test_research_prompt_requires_a_current_module_for_expired_signals():
     assert "Never add an expired signal unless that current module" in repair_prompt
 
 
-def test_market_analysis_api_exposes_latest_history_and_status(tmp_path, monkeypatch):
-    monkeypatch.setenv("MARKET_ANALYSIS_DATA_DIR", str(tmp_path))
-    repository = MarketAnalysisRepository(tmp_path)
-    report = valid_report()
-    repository.publish(report)
-    repository.write_status({"state": "success", "message": "ok", "updatedAt": report["generatedAt"]})
-    client = TestClient(app)
-
-    latest = client.get("/api/market-analysis/latest")
-    assert latest.status_code == 200
-    assert latest.json()["data"]["reportId"] == report["reportId"]
-    assert client.get("/api/market-analysis/history").json()["data"][0]["sourceCount"] == 8
-    assert client.get(f"/api/market-analysis/reports/{report['reportId']}").status_code == 200
-    assert client.get("/api/market-analysis/topics/macro-trend").json()["data"][0]["reportId"] == report["reportId"]
-    assert client.get("/api/market-analysis/status").json()["data"]["state"] == "success"
-    assert client.get("/api/market-analysis/observability?limit=6").json()["data"]["window"]["availableCycles"] == 1
-    assert client.get("/api/market-analysis/reports/not-found").status_code == 404
-
-
-def test_admin_can_queue_one_manual_market_run(tmp_path, monkeypatch):
-    trigger_file = tmp_path / "trigger" / "request"
-    trigger_file.parent.mkdir()
-    monkeypatch.setenv("MARKET_ANALYSIS_TRIGGER_FILE", str(trigger_file))
-    monkeypatch.setattr(market_analysis_api, "log_operation", lambda *args, **kwargs: None)
-    client = TestClient(app)
-
-    response = client.post("/api/market-analysis/run")
-    assert response.status_code == 202
-    assert response.json()["data"]["state"] == "queued"
-    assert json.loads(trigger_file.read_text(encoding="utf-8"))["requestedAt"]
-
-    duplicate = client.post("/api/market-analysis/run")
-    assert duplicate.status_code == 409
-    assert duplicate.json()["detail"] == "已有手动运行请求正在排队"
-
-
-def test_manual_market_run_requires_installed_trigger(tmp_path, monkeypatch):
-    monkeypatch.setenv("MARKET_ANALYSIS_TRIGGER_FILE", str(tmp_path / "missing" / "request"))
-    monkeypatch.setattr(market_analysis_api, "log_operation", lambda *args, **kwargs: None)
-    response = TestClient(app).post("/api/market-analysis/run")
-    assert response.status_code == 503
-    assert response.json()["detail"] == "手动运行触发器尚未安装"
-
-
-def test_manual_market_run_requires_admin(tmp_path, monkeypatch):
-    trigger_file = tmp_path / "trigger" / "request"
-    trigger_file.parent.mkdir()
-    monkeypatch.setenv("MARKET_ANALYSIS_TRIGGER_FILE", str(trigger_file))
-    app.dependency_overrides[get_current_user] = lambda: {
-        "id": 9,
-        "username": "viewer",
-        "role": "normal",
-        "permissions": {"market_analysis": True},
-    }
-    try:
-        response = TestClient(app).post("/api/market-analysis/run")
-    finally:
-        app.dependency_overrides.pop(get_current_user, None)
-    assert response.status_code == 403
-    assert not trigger_file.exists()
+@pytest.mark.parametrize(("method", "route"), [
+    ("GET", "/market-analysis"),
+    ("GET", "/market-analysis.html"),
+    ("GET", "/js/market-analysis.js"),
+    ("GET", "/api/market-analysis/latest"),
+    ("GET", "/api/market-analysis/history"),
+    ("GET", "/api/market-analysis/status"),
+    ("GET", "/api/market-analysis/observability"),
+    ("GET", "/api/market-analysis/reports/archived"),
+    ("GET", "/api/market-analysis/topics/macro-trend"),
+    ("GET", "/api/ai/market-reports"),
+    ("GET", "/api/ai/market-reports/archived"),
+    ("POST", "/api/market-analysis/run"),
+])
+def test_live_app_does_not_serve_retired_market_module(method, route):
+    assert TestClient(app).request(method, route).status_code == 404
 
 
 def test_claude_result_parser_and_secret_redaction():
@@ -1182,9 +1136,9 @@ def test_module_facts_are_aligned_to_the_closest_verified_excerpt():
     validate_report(report)
 
 
-def test_market_analysis_page_is_modular_and_whitelisted():
-    page = open(os.path.join(ROOT, "market-analysis.html"), "r", encoding="utf-8").read()
-    script = open(os.path.join(ROOT, "js", "market-analysis.js"), "r", encoding="utf-8").read()
+def test_archived_market_analysis_has_no_published_page_or_navigation():
+    page = open(os.path.join(ROOT, "docs", "archives", "market-analysis", "market-analysis.html"), "r", encoding="utf-8").read()
+    script = open(os.path.join(ROOT, "docs", "archives", "market-analysis", "market-analysis.js"), "r", encoding="utf-8").read()
     dashboard = open(os.path.join(ROOT, "经营分析模板.html"), "r", encoding="utf-8").read()
     nginx = open(os.path.join(ROOT, "deploy", "nginx.conf"), "r", encoding="utf-8").read()
     assert "本期变化信号" in page
@@ -1209,8 +1163,8 @@ def test_market_analysis_page_is_modular_and_whitelisted():
     assert "executiveEvidence" in page
     assert "entries.slice(0, 3)" in script
     assert "innerHTML" not in script
-    assert 'data-permission="market_analysis"' in dashboard
-    assert "location = /market-analysis.html" in nginx
+    assert 'data-permission="market_analysis"' not in dashboard
+    assert "location = /market-analysis.html" not in nginx
     assert 'id="runNowButton"' in page
     assert "user?.role === 'admin'" in script
     assert "api('/api/market-analysis/run', { method: 'POST' })" in script

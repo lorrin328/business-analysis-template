@@ -408,19 +408,27 @@ if [ "$HEALTH_OK" != "1" ]; then
 fi
 echo "主服务健康检查通过。"
 SERVICE_STOPPED=0
+
+# 下线原市场研判触发器和工作进程。新主机可能没有安装这些单元。
+for unit in market-analysis.timer market-analysis-manual.path; do
+  if [ "$(systemctl show --property=LoadState --value "$unit")" != "not-found" ]; then
+    systemctl disable --now "$unit"
+  fi
+done
+for unit in market-analysis-scheduled.service market-analysis-manual.service; do
+  if [ "$(systemctl show --property=LoadState --value "$unit")" != "not-found" ]; then
+    systemctl stop "$unit"
+  fi
+done
+if [ "$(systemctl show --property=LoadState --value market-analysis.service)" != "not-found" ]; then
+  systemctl disable --now market-analysis.service
+fi
+
 python3 "$RECOVERY_TOOL" mark --release-dir "$RELEASE_DIR" --state healthy
 # Keep the old code, dependency environment and all backup points until the
 # operator has completed formal HTTPS, permissions and business-data acceptance.
 echo "完整上线复核通过后执行（保留本次冻结备份和一套恢复包）:"
 echo "sudo python3 '$RECOVERY_TOOL' accept-release --release-dir '$RELEASE_DIR' --confirm-review-complete"
-
-# 主服务恢复后再同步独立的市场研判单元，避免该附属步骤延长看板停机窗口。
-if command -v claude >/dev/null 2>&1 || [ -x /usr/local/bin/claude ]; then
-  bash "$APP_DIR/deploy/install-market-analysis.sh" --skip-cli-install || \
-    echo "⚠ 市场研判服务同步失败，经营看板继续运行；请单独检查 install-market-analysis.sh"
-else
-  echo "⚠ 尚未安装 Claude Code CLI；市场研判页面可用，但定时研究尚未启用"
-fi
 
 trap - ERR
 APP_VERSION=$(grep -oP 'v\d+\.\d+\.\d+' "$APP_DIR/经营分析模板.html" | head -1 || true)

@@ -22,7 +22,7 @@ def assert_script_tag(html: str, filename: str) -> None:
     """Script tags must carry the current content digest (version-agnostic)."""
     digest = hashlib.sha256(read_js(filename).encode("utf-8")).hexdigest()[:12]
     pat = re.compile(
-        r'<script src="js/' + re.escape(filename) + r'\?v=\d+\.\d+\.\d+-([0-9a-f]{12})"></script>'
+        r'<script src="/?js/' + re.escape(filename) + r'\?v=\d+\.\d+\.\d+-([0-9a-f]{12})"></script>'
     )
     m = pat.search(html)
     assert m, f"{filename} must carry a versioned content-hash script tag"
@@ -123,7 +123,7 @@ def test_frontend_centralizes_read_api_fetches():
     assert upload_tag, 'Upload script must carry a content hash to refresh proxy/browser caches'
     assert upload_tag.group(1) == hashlib.sha256(read_js('upload.js').encode('utf-8')).hexdigest()[:12]
     assert_script_tag(html, "target-modal.js")
-    assert '<script src="js/kpi-cards.js?v=1.0.146-29880f1034df"></script>' in html
+    assert_script_tag(html, "kpi-cards.js")
     assert_script_tag(html, "platform-trend.js")
     assert_script_tag(html, "team-analysis.js")
     # api-client centralizes fetchJson / adminFetch / apiUrl
@@ -521,7 +521,7 @@ def test_honor_page_is_separate_runtime():
     assert "????" not in html
     assert "<title>星钻联盟</title>" in honor_html
     assert "星钻联盟荣誉体系" not in honor_html
-    assert '<script src="/js/honor.js?v=1.0.139"></script>' in honor_html
+    assert_script_tag(honor_html, "honor.js")
     assert honor_html.count('role="tab"') == 4
     assert 'data-tab="tracking">总览</button>' in honor_html
     assert 'data-tab="analysis">机构与项目</button>' in honor_html
@@ -815,7 +815,7 @@ def test_kpi_cards_js_is_runtime_owner_for_kpi_cards():
     kpi_section = html.split('<!-- 机构维度 -->', 1)[0]
 
     assert "function updateKPICards()" not in html
-    assert 'src="js/kpi-cards.js?v=1.0.146-29880f1034df"' in html
+    assert_script_tag(html, "kpi-cards.js")
     assert 'onclick="openModal(' not in kpi_section
     for modal_type in ["overall", "value", "activity", "annuity", "protection", "10year", "longterm", "percapita"]:
         assert f'data-kpi-modal="{modal_type}"' in kpi_section

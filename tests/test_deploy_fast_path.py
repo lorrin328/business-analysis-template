@@ -29,12 +29,18 @@ def test_deploy_uses_migration_plan_instead_of_unconditional_aggregate_rebuild()
     assert "跳过耗时的全量聚合重建" in DEPLOY_SCRIPT
 
 
-def test_main_service_health_is_restored_before_market_worker_sync():
+def test_deploy_retires_market_triggers_and_services_after_main_service_is_healthy():
     restart = _position('systemctl restart "$SERVICE_NAME"')
     health = _position('urlopen("http://127.0.0.1:45679/api/health"')
-    market_sync = _position('bash "$APP_DIR/deploy/install-market-analysis.sh"')
+    triggers = _position('for unit in market-analysis.timer market-analysis-manual.path; do')
+    trigger_services = _position('for unit in market-analysis-scheduled.service market-analysis-manual.service; do')
+    research_service = _position('systemctl disable --now market-analysis.service')
+    mark_healthy = _position('--state healthy')
 
-    assert restart < health < market_sync
+    assert restart < health < triggers < trigger_services < research_service < mark_healthy
+    assert 'systemctl disable --now "$unit"' in DEPLOY_SCRIPT
+    assert 'systemctl stop "$unit"' in DEPLOY_SCRIPT
+    assert 'install-market-analysis.sh' not in DEPLOY_SCRIPT
     assert 'systemctl reload nginx' in DEPLOY_SCRIPT
     assert 'systemctl restart nginx' not in DEPLOY_SCRIPT
 

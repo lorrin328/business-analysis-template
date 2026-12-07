@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import calendar
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Iterable
 
 
@@ -148,8 +148,9 @@ def latest_dashboard_cutoff(conn: sqlite3.Connection, year: int) -> Cutoff | Non
 def _option_dates(latest_date: date | None, days: int = 3) -> list[str]:
     if not latest_date:
         return []
-    start = latest_date - timedelta(days=max(days - 1, 0))
-    return [(start + timedelta(days=i)).isoformat() for i in range(days)]
+    start = max(date(latest_date.year, 1, 1), latest_date - timedelta(days=max(days - 1, 0)))
+    option_count = min(days, (latest_date - start).days + 1)
+    return [(start + timedelta(days=i)).isoformat() for i in range(option_count)]
 
 
 def _date_for_year(value: date | None, year: int) -> date | None:
@@ -277,7 +278,8 @@ def build_as_of_context(
     Default is yesterday. If imported data lags system date by at least two days,
     use the imported cutoff and require a data-scope warning.
     """
-    today = today or date.today()
+    today = today or datetime.now(timezone(timedelta(hours=8))).date()
+    year = int(year)
     latest_cutoff = latest_dashboard_cutoff(conn, year)
     latest_date = cutoff_to_date(year, latest_cutoff)
     requested_date = parse_as_of(as_of) if isinstance(as_of, str) else as_of
@@ -292,7 +294,10 @@ def build_as_of_context(
         if latest_date and effective_date > latest_date:
             effective_date = latest_date
     else:
-        default_date = today - timedelta(days=1)
+        if year > today.year:
+            default_date = latest_date or date(year, 1, 1)
+        else:
+            default_date = min(max(today - timedelta(days=1), date(year, 1, 1)), date(year, 12, 31))
         warn = bool(latest_date and (today - latest_date).days >= 2)
         effective_date = latest_date if warn else default_date
         if latest_date and effective_date > latest_date:

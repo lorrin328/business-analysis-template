@@ -1,5 +1,14 @@
 # 运行手册
 
+## 网页数据备份
+
+- 管理员在经营看板的“管理与工具 → 数据备份”选择服务器目录，选填子目录名称后生成 ZIP。Ubuntu 默认目录为 `/var/lib/business-analysis/data-backups`。可离开页面，服务继续执行，重新打开可查看本次进程最近任务和 ZIP 保存路径。
+- 如需选择独立备份磁盘，在 Ubuntu 的 `business-analysis.service` 本机 drop-in 中设置 `Environment="BUSINESS_ANALYSIS_BACKUP_DIRS=/备份磁盘/经营分析:/另一个挂载/经营分析"`。目录须提前配置为服务账号可写，且禁止其他账号组及其他用户写入。仅配置已挂载的独立存储位置。Docker 使用相同环境变量及相应可写卷。
+- ZIP 包含 `business_data.db` 及 `manifest.json`。生成期间使用 SQLite 在线备份，校验一致性及 ZIP 读取，完成后才发布文件。校验清单记录数据库 SHA-256、完整性检查及应用版本。备份涵盖数据库中的经营、客户、账号与配置数据。产品研究原件位于独立目录，沿用 `scripts/backup_product_center.py` 备份。
+- 恢复时先在独立目录解压，计算数据库 SHA-256 与校验清单比对，再运行 SQLite `PRAGMA integrity_check`。正式切换需沿用生产停服、冻结现库、属主权限和回滚流程。现有部署前的自动备份继续按原流程运行。
+
+2026-12-07 更新。市场研判模块已下线。本文中的市场研判安装、触发及运行验收仅供历史查阅。下线验收要求页面及报告接口返回 404，定时器和手动触发器禁用且停止。
+
 ## 市场研判9分门禁验收
 
 - 受保护配置必须包含`MARKET_ANALYSIS_MIN_QUALITY_SCORE=9.0`。
