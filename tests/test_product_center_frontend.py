@@ -1,8 +1,9 @@
-"""Shell/asset checks plus executable browser-state security regressions."""
+"""Verify product center retirement and preserve historical browser-state checks."""
 from pathlib import Path
-import re
 import shutil
 import subprocess
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -11,32 +12,45 @@ from main import app
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_shell_and_every_declared_local_asset_are_served_without_business_data():
-    client = TestClient(app)
-    shell = client.get("/product-center")
-    assert shell.status_code == 200
-    assert "no-store" in shell.headers["cache-control"]
-    assert "管理员登录" in shell.text
-    assert re.search(r'<main[^>]+id="workspace"[^>]+hidden', shell.text)
-    assert 'data-stage="formal"' in shell.text
-    assert "开发稿，不代表已批准或在售" in shell.text
-    assert "合成产品" not in shell.text
-    paths = re.findall(r'(?:src|href)="(/(?:js|css)/[^"?#]+)', shell.text)
-    assert "/js/api-client.js" in paths
-    assert "/js/product-center.js" in paths
-    assert "/css/product-center.css" in paths
-    for path in paths:
-        response = client.get(path)
-        assert response.status_code == 200, path
-        assert response.content, path
+@pytest.mark.parametrize("path", [
+    "/product-center", "/product-center.html", "/js/product-center.js", "/css/product-center.css",
+])
+def test_live_app_does_not_serve_retired_pages_or_assets(path):
+    assert TestClient(app).get(path).status_code == 404
 
 
-def test_page_is_in_the_docker_source_allowlist():
+def test_dashboard_and_docker_source_omit_retired_page():
+    home = TestClient(app).get("/")
+    assert home.status_code == 200
+    assert "/product-center" not in home.text
+    assert "产品研究中心" not in home.text
     rules = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
-    assert "!product-center.html" in rules
-    assert "**" in rules
-    assert "**/*.db*" in rules
-    assert "**/.env*" in rules
+    assert "!product-center.html" not in rules
+
+
+def test_even_administrators_cannot_use_retired_research_apis(auth_db):
+    client = TestClient(app)
+    login = client.post("/api/auth/login", json={"username": "admin", "password": "Test-only-admin-2026!"})
+    assert login.status_code == 200
+    headers = {"Authorization": "Bearer " + login.json()["data"]["token"]}
+    for method, suffix in [
+        ("GET", "/products"),
+        ("GET", "/products/version/scenarios"),
+        ("GET", "/products/version"),
+        ("GET", "/scenarios/scenario/cashflows"),
+        ("GET", "/sources/source/file"),
+        ("GET", "/sources/source/text"),
+        ("GET", "/imports"),
+        ("GET", "/imports/batch"),
+        ("POST", "/compare"),
+        ("POST", "/imports/preview"),
+        ("POST", "/imports/batch/publish"),
+        ("POST", "/imports/batch/withdraw"),
+    ]:
+        response = client.request(method, "/api/product-center" + suffix, headers=headers)
+        assert response.status_code == 404, (method, suffix, response.text)
+
+    assert client.get("/api/product-analysis?year=2026", headers=headers).status_code == 200
 
 
 # A deliberately small DOM adapter executes the production script without
@@ -195,7 +209,7 @@ def run_harness(mode):
     node = shutil.which("node")
     assert node, "Node.js is required for browser-state security checks"
     result = subprocess.run(
-        [node, "-e", HARNESS, str(ROOT / "js" / "product-center.js"), mode],
+        [node, "-e", HARNESS, str(ROOT / "docs" / "archives" / "product-center" / "product-center.js"), mode],
         capture_output=True, text=True, encoding="utf-8", timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr

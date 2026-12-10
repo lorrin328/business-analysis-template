@@ -7,9 +7,12 @@ import stat
 import zipfile
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from main import app
+from api.auth_routes import admin_router, router as auth_router
+from api.product_center import router as retired_router
+from main import require_login_for_api
 
 BASE = "/api/product-center"
 PDF = b"%PDF-1.4\n% Synthetic product-center fixture, no business data.\n%%EOF\n"
@@ -84,7 +87,13 @@ def package(data=None, entries=None):
 def center(auth_db, tmp_path, monkeypatch):
     monkeypatch.setenv("PRODUCT_CENTER_DATA_DIR", str(tmp_path / "product-data"))
     monkeypatch.setenv("BUSINESS_ANALYSIS_LOCK", str(tmp_path / "write.lock"))
-    client = TestClient(app)
+    # Exercise the historical contract on an isolated app. Production never mounts it.
+    historical_app = FastAPI()
+    historical_app.middleware("http")(require_login_for_api)
+    historical_app.include_router(auth_router)
+    historical_app.include_router(admin_router)
+    historical_app.include_router(retired_router)
+    client = TestClient(historical_app)
     login = client.post("/api/auth/login", json={"username": "admin", "password": "Test-only-admin-2026!"})
     assert login.status_code == 200
     headers = {"Authorization": "Bearer " + login.json()["data"]["token"]}
