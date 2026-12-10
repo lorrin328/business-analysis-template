@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 from auth import ROLE_DEFAULT_PERMISSIONS
+from branch_analysis.analyzer import analyze_branch_network
 from branch_analysis.repository import import_reference_csv
 from main import app
 
@@ -114,8 +116,23 @@ def _seed_non_branch_cutoff_data():
         conn.commit()
 
 
+def _seed_performance_coverage(*days):
+    import db.connection as connection
+
+    with connection.get_db() as conn:
+        conn.executemany(
+            """
+            INSERT INTO performance ("年月", "年月日", "业务模式", "销售机构名称", "期交保费")
+            VALUES (?, ?, 'OTO', '广东', 0)
+            """,
+            [(day[:7], day) for day in days],
+        )
+        conn.commit()
+
+
 def test_branch_overview_separates_regular_and_referral_counts(auth_db):
     _seed_branch_data()
+    _seed_performance_coverage("2025-01-01", "2026-01-01")
     client = TestClient(app)
     login = _login(client)
     response = client.get(
@@ -143,6 +160,7 @@ def test_branch_overview_separates_regular_and_referral_counts(auth_db):
 def test_branch_cutoff_uses_full_performance_coverage_not_last_branch_sale(auth_db):
     _seed_branch_data()
     _seed_non_branch_cutoff_data()
+    _seed_performance_coverage("2025-01-01", "2025-08-17", "2026-01-01")
     client = TestClient(app)
     login = _login(client)
     headers = _headers(login["token"])
@@ -175,6 +193,7 @@ def test_branch_cutoff_uses_full_performance_coverage_not_last_branch_sale(auth_
 
 def test_branch_period_filters_recalculate_month_quarter_and_year(auth_db):
     _seed_branch_data()
+    _seed_performance_coverage("2025-01-01", "2026-01-01")
     _seed_first_quarter_data()
     client = TestClient(app)
     login = _login(client)
@@ -435,9 +454,6 @@ def _insert_branch_rows(rows):
 
 
 def test_branch_monthly_and_period_netting_reconcile_signed_and_unknown_premiums(auth_db):
-    from datetime import date
-    from branch_analysis.analyzer import analyze_branch_network
-
     _seed_branch_data()
     regular = "测试证券一号营业部"
     parent = "广发证券股份有限公司"
@@ -459,6 +475,11 @@ def test_branch_monthly_and_period_netting_reconcile_signed_and_unknown_premiums
     s = annual["summary"]
     assert s["premiumWan"] == 223
     assert s["policies"] == 5
+    assert s["averageCaseWan"] == 22
+    regular_row = next(item for item in annual["regularBranches"] if item["branch"] == regular)
+    assert regular_row["averageCaseWan"] == pytest.approx(106 / 3)
+    broker = next(item for item in annual["brokers"] if item["broker"] == "测试证券")
+    assert broker["averageCaseWan"] == regular_row["averageCaseWan"]
     assert s["largePremiumWan"] == 0 and s["largeShare"] == 0
     assert s["regularPlatformWan"] == 110
     assert s["netNegativePremiumWan"] == -7
@@ -490,10 +511,8 @@ def test_branch_monthly_and_period_netting_reconcile_signed_and_unknown_premiums
 
 
 def test_branch_matrix_uses_complete_months_and_dormant_uses_policy_status(auth_db):
-    from datetime import date
-    from branch_analysis.analyzer import analyze_branch_network
-
     _seed_branch_data()
+    _seed_performance_coverage("2025-01-01", "2026-01-01")
     regular = "测试证券一号营业部"
     parent = "广发证券股份有限公司"
     _insert_branch_rows([
@@ -521,10 +540,75 @@ def test_branch_matrix_uses_complete_months_and_dormant_uses_policy_status(auth_
 
 
 def test_branch_matrix_without_three_covered_months_reports_unavailable(auth_db):
-    from datetime import date
-    from branch_analysis.analyzer import analyze_branch_network
-
     _seed_branch_data()
     result = analyze_branch_network(year=2025, as_of=date(2025, 7, 28))
     assert result["meta"]["matrixWindow"]["available"] is False
     assert result["quadrant"] == []
+
+
+
+def test_branch_comparison_requires_both_windows_and_keeps_current_activity(auth_db):
+    _seed_branch_data()
+    _seed_performance_coverage("2025-01-01", "2026-01-01", "2026-12-07", "2027-01-02")
+
+    # 上年只到7月时，不能与本年截至12月的业绩比较。
+    result = analyze_branch_network(year=2026)
+    assert result["meta"]["currentPeriodCovered"] is True
+    assert result["meta"]["previousPeriodCovered"] is False
+    assert result["meta"]["comparisonAvailable"] is False
+    assert result["summary"]["premiumWan"] == 14
+    assert result["summary"]["previousPremiumWan"] is None
+    assert result["summary"]["premiumChange"] is None
+    assert result["summary"]["continuedRegular"] is None
+    assert result["insights"]["dormantAlerts"] == []
+    for branch in result["regularBranches"]:
+        assert branch["status"] == "本期出单"
+        assert branch["previousPremiumWan"] is None
+        assert branch["previousPolicies"] is None
+        assert branch["premiumChange"] is None
+
+    missing_year = analyze_branch_network(year=2025)
+    assert missing_year["meta"]["previousPeriodCovered"] is False
+    assert missing_year["summary"]["previousPremiumWan"] is None
+    assert {item["status"] for item in missing_year["regularBranches"]} == {"本期出单", "本期未见出单"}
+
+    # 年份留空时采用基表最新年，指定截止日后采用截止日所在年。
+    latest = analyze_branch_network()
+    assert latest["meta"]["year"] == 2027
+    assert latest["meta"]["currentPeriodCovered"] is False
+    assert latest["meta"]["previousPeriodCovered"] is True
+    assert latest["meta"]["comparisonAvailable"] is False
+    pinned = analyze_branch_network(as_of=date(2026, 7, 28))
+    assert pinned["meta"]["year"] == 2026
+    assert pinned["meta"]["comparisonAvailable"] is True
+    assert pinned["summary"]["previousPremiumWan"] == 7
+    assert pinned["summary"]["premiumChange"] == 2
+    assert pinned["summary"]["continuedRegular"] == 1
+
+
+def test_branch_complete_february_includes_prior_leap_day(auth_db):
+    _seed_branch_data()
+    _seed_performance_coverage("2024-01-01", "2024-12-31", "2025-01-01")
+    regular = "测试证券一号营业部"
+    _insert_branch_rows([
+        ("2024-02-28", "广东", "FEB28", regular, 200000, 3),
+        ("2024-02-29", "广东", "FEB29", regular, 300000, 3),
+        ("2025-02-28", "广东", "FEB-CUR", regular, 400000, 3),
+    ])
+
+    february = analyze_branch_network(year=2025, period_type="month", period_value=2)
+    assert february["meta"]["comparisonAvailable"] is True
+    assert february["meta"]["asOf"] == "2025-02-28"
+    assert february["meta"]["previousAsOf"] == "2024-02-29"
+    assert february["summary"]["previousPremiumWan"] == 50
+    assert february["summary"]["premiumChange"] == pytest.approx(0.8)
+
+    incomplete = analyze_branch_network(year=2025, as_of=date(2025, 2, 27), period_type="month", period_value=2)
+    assert incomplete["meta"]["previousAsOf"] == "2024-02-27"
+    assert incomplete["meta"]["comparisonAvailable"] is True
+    assert incomplete["summary"]["previousPremiumWan"] == 0
+    assert incomplete["summary"]["premiumChange"] is None
+
+    annual = analyze_branch_network(year=2025, as_of=date(2025, 2, 28))
+    assert annual["meta"]["previousAsOf"] == "2024-02-28"
+    assert annual["summary"]["previousPremiumWan"] == 20

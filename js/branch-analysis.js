@@ -25,7 +25,7 @@
       el('periodValue').innerHTML = '';
       return;
     }
-    const cutoff = el('asOfInput').value;
+    const cutoff = el('asOfInput').value || state.performanceCutoff;
     const month = cutoff ? Number(cutoff.slice(5, 7)) : new Date().getMonth() + 1;
     const selected = Number(preferredValue || (type === 'quarter' ? Math.ceil(month / 3) : month));
     el('periodValueCaption').textContent = type === 'quarter' ? '季度' : '月份';
@@ -63,7 +63,7 @@
   }
 
   function statusBadge(status) {
-    const cls = { '持续经营': 'live', '新增/恢复': 'new', '待唤醒': 'lost', '未活动': 'off' }[status] || 'off';
+    const cls = { '持续经营': 'live', '新增/恢复': 'new', '待唤醒': 'lost', '本期出单': 'live' }[status] || 'off';
     return `<span class="badge ${cls}">${esc(status)}</span>`;
   }
 
@@ -82,14 +82,15 @@
   window.addEventListener('resize', () => Object.values(state.charts).forEach(instance => instance.resize()));
 
   function renderKpis() {
-    const s = state.data.summary;
+    const { meta, summary: s } = state.data;
     const emphasis = s.largeShare >= 0.5 ? 'warn' : '';
     const cards = [
       ['证保净期交', `${number(s.premiumWan)}万`, `同比 ${change(s.premiumChange)} · ${integer(s.policies)}件`, changeClass(s.premiumChange)],
       ['常规网点活动率', rate(s.regularActivityRate), `${integer(s.activeRegular)}个出单 / ${integer(s.regularStock)}个常规网点`, ''],
       ['常规期交', `${number(s.regularPlatformWan)}万`, `净负冲正 ${number(s.netNegativePremiumWan)}万`, ''],
       ['超大单占比', rate(s.largeShare), `${number(s.largePremiumWan)}万 · ${integer(s.largePolicies)}件`, emphasis],
-      ['本期及上年同期均出单', `${integer(s.continuedRegular)}个`, '按常规网点统计', ''],
+      ['本期及上年同期均出单', meta.comparisonAvailable ? `${integer(s.continuedRegular)}个` : '—',
+        meta.comparisonAvailable ? '按常规网点统计' : comparisonNotice(meta), ''],
       ['10年及以上交期占比', rate(s.longTerm10yShare), `已知交期覆盖 ${rate(s.termCoverage)}`, '']
     ];
     el('kpiGrid').innerHTML = cards.map(([label, value, meta, cls]) => `<article class="kpi">
@@ -111,8 +112,9 @@
       esc(item.label), integer(item.stock), integer(item.active), rate(item.activityRate), number(item.premiumWan)
     ]);
     const loc = data.insights.localityComparison;
+    const dormantCount = data.meta.comparisonAvailable ? integer(data.insights.dormantAlerts.length) + ' 个网点' : '不可比';
     const followups = `<div class="callouts">
-      <div class="callout"><b>同期出单、本期未出单</b><p>${integer(data.insights.dormantAlerts.length)} 个网点</p></div>
+      <div class="callout"><b>同期出单、本期未出单</b><p>${dormantCount}</p></div>
       <div class="callout"><b>超大单贡献集中</b><p>${integer(data.insights.largeRelianceAlerts.length)} 个网点</p></div>
       <div class="callout"><b>名称待匹配</b><p>${integer(data.quality.unmatchedBranches.length)} 项明细</p></div>
     </div><div class="toolbar followup-link"><button class="button primary" data-open-tab="followup">查看督导清单</button></div>`;
@@ -264,7 +266,7 @@
     ['netNegativePremiumWan', '净负冲正（万）', item => number(item.netNegativePremiumWan), true],
     ['premiumChange', '同比', item => `<span class="${changeClass(item.premiumChange)}">${change(item.premiumChange)}</span>`, true],
     ['policies', '件数', item => integer(item.policies), true],
-    ['averageCaseWan', '件均（万）', item => number(item.averageCaseWan), true],
+    ['averageCaseWan', '净正保单件均（万）', item => number(item.averageCaseWan), true],
     ['longTerm10yShare', '10年及以上交期占比', item => `<span title="已知交期覆盖 ${rate(item.termCoverage)}">${rate(item.longTerm10yShare)}</span>`, true],
     ['externalSellers', '券商人员', item => integer(item.externalSellers), true],
     ['internalAgents', '太平人员', item => integer(item.internalAgents), true],
@@ -275,12 +277,15 @@
   function renderRegular() {
     const items = state.data.regularBranches;
     const filter = state.regular;
+    const statuses = state.data.meta.comparisonAvailable
+      ? ['持续经营', '新增/恢复', '待唤醒', '未活动']
+      : ['本期出单', '本期未见出单'];
     const toolbar = `<div class="toolbar" id="regularFilters">
       <label>搜索网点<input aria-label="搜索网点" data-field="search" id="branchSearch" value="${esc(filter.search)}" placeholder="网点、机构、券商、项目或城市"></label>
       ${selectFilter('org', '太平机构', choices(items.flatMap(item => item.orgs)), filter.org)}
       ${selectFilter('broker', '券商主体', choices(items.map(item => item.parent)), filter.broker)}
       ${selectFilter('grade', '参考等级', choices(items.map(item => item.grade)), filter.grade)}
-      ${selectFilter('status', '状态', choices(['持续经营', '新增/恢复', '待唤醒', '未活动']), filter.status)}
+      ${selectFilter('status', '状态', choices(statuses), filter.status)}
       ${selectFilter('tier', '净期交区间', state.data.tiers.map(item => [item.tierId, item.label]), filter.tier)}
       <span class="meta filter-count" id="regularCount"></span>
     </div>`;
@@ -338,11 +343,13 @@
     const unmatched = followupItems(data.quality.unmatchedBranches, item => item.orgs, () => unknownBroker);
     const current = `${meta.periodStart} 至 ${meta.asOf}`;
     const previous = `${meta.previousPeriodStart} 至 ${meta.previousAsOf}`;
-    el('followupResults').innerHTML =
-      panel(`同期出单、本期未出单（${dormant.length}）`, `本期 ${current}，上年同期 ${previous}。按上年同期明细机构筛选。`,
+    const dormantPanel = meta.comparisonAvailable
+      ? panel(`同期出单、本期未出单（${dormant.length}）`, `本期 ${current}，上年同期 ${previous}。按上年同期明细机构筛选。`,
         table(['网点', '券商', '上年同期太平机构', '上年同期净期交（万）', '上年同期件数', '本期净期交（万）', '本期件数'],
           dormant.map(item => [esc(item.branch), esc(brokerOf(item)), esc(item.previousOrg || '—'),
-            number(item.previousPremiumWan), integer(item.previousPolicies), number(item.premiumWan), integer(item.policies)]), [3, 4, 5, 6])) +
+            number(item.previousPremiumWan), integer(item.previousPolicies), number(item.premiumWan), integer(item.policies)]), [3, 4, 5, 6]))
+      : panel('同期出单、本期未出单', '', `<div class="empty">${comparisonNotice(meta)}</div>`);
+    el('followupResults').innerHTML = dormantPanel +
       panel(`超大单贡献集中（${reliance.length}）`, '观察条件为期内净期交至少50万元、超大单占可识别正净保费至少70%。',
         table(['网点', '券商', '本期太平机构', '净期交（万）', '超大单（万）', '超大单件数', '占比'],
           reliance.map(item => [esc(item.branch), esc(brokerOf(item)), esc(item.org || '—'), number(item.premiumWan),
@@ -369,7 +376,7 @@
     const batch = meta.referenceBatch || {};
     const labels = {
       regularCount: '常规网点数', referralCount: '转介绍网点数', activity: '活动网点',
-      policyCount: '保单去重与缺失', referralPerformance: '转介绍业绩', dataCutoff: '数据截止日',
+      policyCount: '保单去重与缺失', averageCase: '净正保单件均', comparison: '同比窗口', referralPerformance: '转介绍业绩', dataCutoff: '数据截止日',
       regularPlatform: '净期交保费勾稽', largePolicy: '超大单', paymentTerm: '缴费年限',
       paretoConcentration: '头部网点占比', capacityTiers: '产能分档与矩阵', matching: '名称匹配与机构归属'
     };
@@ -423,20 +430,19 @@
       if (sequence !== loadSequence) return;
       state.data = window.unwrapApiResponse(payload);
       const meta = state.data.meta;
-      const periodChanged = state.periodKey !== query.toString();
-      if (periodChanged) {
+      const periodKey = [meta.periodType, meta.periodStart, meta.asOf, meta.comparisonAvailable].join("|");
+      if (state.periodKey !== periodKey) {
         state.followup = { org: '', broker: '' };
         Object.assign(state.regular, { org: '', broker: '', grade: '', status: '', tier: '' });
       }
-      state.periodKey = query.toString();
-      el('yearInput').value = meta.year;
-      if (!el('asOfInput').value) el('asOfInput').value = meta.performanceCutoff;
+      state.periodKey = periodKey;
+      state.performanceCutoff = meta.performanceCutoff;
       el('periodType').value = meta.periodType;
       rebuildPeriodOptions(meta.periodValue);
       const lastBranchDate = meta.lastBranchBusinessDate
         ? `证保末笔明细 ${meta.lastBranchBusinessDate}`
         : '本期无证保明细';
-      el('sourceLine').textContent = `数据截至 ${state.data.meta.performanceCutoff} · ${meta.periodLabel} ${meta.periodStart} 至 ${meta.asOf} · ${lastBranchDate} · 同比 ${meta.previousPeriodStart} 至 ${meta.previousAsOf}`;
+      el('sourceLine').textContent = `数据截至 ${state.data.meta.performanceCutoff} · ${meta.periodLabel} ${meta.periodStart} 至 ${meta.asOf} · ${lastBranchDate} · ${comparisonNotice(meta)}`;
       el('filterState').textContent = '当前结果对应已应用筛选';
       render();
     } catch (error) {
@@ -448,6 +454,12 @@
       el('filterState').textContent = '当前筛选读取失败';
       el('content').innerHTML = `<div class="panel empty">${esc(error.message)}</div>`;
     }
+  }
+
+  function comparisonNotice(meta) {
+    if (meta.comparisonAvailable) return `同比 ${meta.previousPeriodStart} 至 ${meta.previousAsOf}`;
+    if (meta.currentPeriodCovered === false) return '同比不可比（本期覆盖不足）';
+    return '同比不可比（上年同期覆盖不足）';
   }
 
   function openTab(tab) {

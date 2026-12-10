@@ -65,6 +65,53 @@ for (const name of ['zhituo-analysis','branch-analysis','customer-analysis']) {
   }
  });
 }
+test('branch-analysis keeps automatic year and cutoff dynamic and honors manual filters', async () => {
+  const html = fs.readFileSync('branch-analysis.html', 'utf8');
+  assert.doesNotMatch(html.match(/<input id="yearInput"[^>]*>/)[0], / value=/);
+  const code = extract(read('branch-analysis'), '  async function load()', '  function openTab(');
+  const nodes = { periodType: { value: 'year' } };
+  const requests = [];
+  let cutoff = '2026-10-07';
+  const c = context('let loadSequence=0;\n' + code, {
+    URLSearchParams,
+    state: { regular: {} },
+    clearCharts() {},
+    render() {},
+    rebuildPeriodOptions() {},
+    esc: String,
+    el: id => nodes[id] ||= { value: '', textContent: '' },
+    window: {
+      unwrapApiResponse: data => data,
+      async fetchJson(value) {
+        const query = new URL(value, 'https://test').searchParams;
+        requests.push(Object.fromEntries(query));
+        const year = Number(query.get('year') || cutoff.slice(0, 4));
+        return {
+          meta: {
+            year, periodType: 'year', periodStart: year + '-01-01', performanceCutoff: cutoff,
+            asOf: query.get('asOf') || cutoff, comparisonAvailable: false, currentPeriodCovered: true
+          }
+        };
+      }
+    }
+  });
+  await c.load();
+  assert.equal(nodes.asOfInput.value, '');
+  c.state.regular.status = '本期出单';
+  cutoff = '2027-01-02';
+  await c.load();
+  assert.deepEqual(requests, [{ periodType: 'year' }, { periodType: 'year' }]);
+  assert.equal(c.state.data.meta.year, 2027);
+  assert.equal(c.state.data.meta.asOf, '2027-01-02');
+  assert.equal(c.state.regular.status, '');
+  assert.match(nodes.sourceLine.textContent, /同比不可比（上年同期覆盖不足）/);
+
+  nodes.yearInput.value = '2026';
+  nodes.asOfInput.value = '2026-02-27';
+  await c.load();
+  assert.deepEqual(requests[2], { year: '2026', asOf: '2026-02-27', periodType: 'year' });
+  assert.equal(c.state.data.meta.asOf, '2026-02-27');
+});
 function importer() {
  const file={name:'synthetic.csv',size:10,slice:(a,b)=>`${a}:${b}`};const input={files:[file]};const requests=[];const create=deferred();let fail=false, renders=0;
  const source=read('customer-analysis');

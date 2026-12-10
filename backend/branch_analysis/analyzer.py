@@ -52,8 +52,10 @@ def _ratio(numerator: float, denominator: float) -> float | None:
     return numerator / denominator if denominator else None
 
 
-def _previous_cutoff(cutoff: date) -> date:
-    day = min(cutoff.day, calendar.monthrange(cutoff.year - 1, cutoff.month)[1])
+def _previous_cutoff(cutoff: date, period_type: PeriodType) -> date:
+    previous_last_day = calendar.monthrange(cutoff.year - 1, cutoff.month)[1]
+    full_month = period_type == "month" and cutoff.day == calendar.monthrange(cutoff.year, cutoff.month)[1]
+    day = previous_last_day if full_month else min(cutoff.day, previous_last_day)
     return date(cutoff.year - 1, cutoff.month, day)
 
 
@@ -93,21 +95,14 @@ def _columns(conn, table: str) -> set[str]:
     return {row["name"] for row in conn.execute(f'PRAGMA table_info("{table}")').fetchall()}
 
 
-def _performance_cutoff(conn, year: int | None = None) -> date | None:
-    if year is None:
-        value = conn.execute(
-            'SELECT MAX("年月日") FROM performance WHERE "年月日" IS NOT NULL'
-        ).fetchone()[0]
-    else:
-        value = conn.execute(
-            '''
-            SELECT MAX("年月日")
-            FROM performance
-            WHERE "年月日" >= ? AND "年月日" < ?
-            ''',
-            (f"{year:04d}-01-01", f"{year + 1:04d}-01-01"),
-        ).fetchone()[0]
-    return _date(value)
+def _performance_bounds(conn, year: int | None = None) -> tuple[date | None, date | None]:
+    sql = 'SELECT MIN("年月日"), MAX("年月日") FROM performance'
+    params = ()
+    if year is not None:
+        sql += ' WHERE "年月日" >= ? AND "年月日" < ?'
+        params = (f"{year:04d}-01-01", f"{year + 1:04d}-01-01")
+    first, last = conn.execute(sql, params).fetchone()
+    return _date(first), _date(last)
 
 
 def _performance_rows(conn) -> list[tuple[date, dict]]:
@@ -377,8 +372,20 @@ def _matrix(
     return window, points
 
 
-def _branch_row(ref: dict, current: dict, previous: dict, active_months: int) -> dict:
-    current_premium, previous_premium = current["premium"], previous["premium"]
+def _average_case(metrics: dict) -> float | None:
+    amount = _ratio(metrics["regular_premium"] + metrics["large_premium"], metrics["policies"])
+    return _wan(amount) if amount is not None else None
+
+
+def _branch_row(ref: dict, current: dict, previous: dict | None, active_months: int) -> dict:
+    current_premium = current["premium"]
+    previous_premium = previous["premium"] if previous is not None else None
+    previous_orgs = previous["orgs"] if previous is not None else set()
+    active = bool(current["policies"])
+    if previous is None:
+        status = "本期出单" if active else "本期未见出单"
+    else:
+        status = _branch_status(active, bool(previous["policies"]))
     tier = _tier_id(current_premium)
     return {
         "referenceId": ref["reference_id"],
@@ -390,18 +397,18 @@ def _branch_row(ref: dict, current: dict, previous: dict, active_months: int) ->
         "project": ref["project"],
         "subproject": ref["subproject"],
         "locality": ref["locality"],
-        "status": _branch_status(bool(current["policies"]), bool(previous["policies"])),
+        "status": status,
         "org": "、".join(sorted(current["orgs"])),
-        "previousOrg": "、".join(sorted(previous["orgs"])),
-        "previousOrgs": sorted(previous["orgs"]),
+        "previousOrg": "、".join(sorted(previous_orgs)),
+        "previousOrgs": sorted(previous_orgs),
         "currentOrgs": sorted(current["orgs"]),
-        "orgs": sorted(current["orgs"] | previous["orgs"]),
+        "orgs": sorted(current["orgs"] | previous_orgs),
         "premiumWan": _wan(current_premium),
-        "previousPremiumWan": _wan(previous_premium),
-        "premiumChange": _ratio(current_premium, previous_premium) if previous_premium > 0 else None,
+        "previousPremiumWan": _wan(previous_premium) if previous_premium is not None else None,
+        "premiumChange": _ratio(current_premium, previous_premium) if previous_premium is not None and previous_premium > 0 else None,
         "policies": current["policies"],
-        "previousPolicies": previous["policies"],
-        "averageCaseWan": _wan(current_premium / current["policies"]) if current["policies"] else None,
+        "previousPolicies": previous["policies"] if previous is not None else None,
+        "averageCaseWan": _average_case(current),
         "externalSellers": len(current["sellers"]),
         "internalAgents": len(current["agents"]),
         "activeMonths": active_months,
@@ -440,7 +447,7 @@ def _group_metrics(branch_rows: list[dict], current: dict, field: str) -> list[d
             "premiumWan": _wan(premium),
             "policies": policies,
             "sellers": sellers,
-            "averageCaseWan": _wan(premium / policies) if policies else None,
+            "averageCaseWan": _average_case(summed),
             "averageStaffProductivityWan": _wan(premium / sellers) if sellers else None,
             "averageBranchPremiumWan": _wan(premium / stock),
             **_structure(summed),
@@ -493,25 +500,40 @@ def analyze_branch_network(
         reference, batch = read_reference(conn)
         if not reference:
             raise ValueError("尚未导入证保网点参考表")
-        source_cutoff = _performance_cutoff(conn, year)
-        if source_cutoff is None:
-            if year is None:
+        coverage_start, latest_date = _performance_bounds(conn)
+        if year is None:
+            if as_of:
+                year = as_of.year
+            elif latest_date:
+                year = latest_date.year
+            else:
                 raise ValueError("当前业绩库没有可用业务日期")
+        if as_of and as_of.year != year:
+            raise ValueError("统计截止日必须属于所选年份")
+        current_source_start, source_cutoff = _performance_bounds(conn, year)
+        if source_cutoff is None:
             raise ValueError(f"当前业绩库没有{year}年业务数据")
-        coverage_start = _date(conn.execute('SELECT MIN("年月日") FROM performance').fetchone()[0])
-        performance = _performance_rows(conn)
 
-    year = year or source_cutoff.year
-    if as_of and as_of.year != year:
-        raise ValueError("统计截止日必须属于所选年份")
-    cutoff = min(as_of, source_cutoff) if as_of else source_cutoff
-    period_start, period_end, period_label = _period_window(year, cutoff, period_type, period_value)
-    previous_period_start = date(year - 1, period_start.month, period_start.day)
-    previous_cutoff = _previous_cutoff(period_end)
+        cutoff = min(as_of, source_cutoff) if as_of else source_cutoff
+        period_start, period_end, period_label = _period_window(year, cutoff, period_type, period_value)
+        previous_period_start = period_start.replace(year=year - 1)
+        previous_cutoff = _previous_cutoff(period_end, period_type)
+        previous_source_start, previous_source_end = _performance_bounds(conn, year - 1)
+        current_covered = current_source_start is not None and current_source_start <= period_start
+        previous_covered = (
+            previous_source_start is not None and previous_source_start <= previous_period_start
+            and previous_source_end is not None and previous_source_end >= previous_cutoff
+        )
+        comparison_available = current_covered and previous_covered
+        performance = _performance_rows(conn)
 
     current_rows = [entry for entry in performance if period_start <= entry[0] <= period_end]
     current = _aggregate(current_rows)
-    previous = _aggregate([entry for entry in performance if previous_period_start <= entry[0] <= previous_cutoff])
+    previous = (
+        _aggregate([entry for entry in performance if previous_period_start <= entry[0] <= previous_cutoff])
+        if comparison_available else None
+    )
+    previous_premium = previous["premium"] if previous is not None else None
     monthly = _monthly_metrics(current_rows, period_start, period_end)
     active_month_counts = _active_month_counts(monthly)
     last_branch_business_date = max((day for day, _ in current_rows), default=None)
@@ -525,7 +547,7 @@ def analyze_branch_network(
         _branch_row(
             row,
             current["branches"].get(row["branch_name"], empty),
-            previous["branches"].get(row["branch_name"], empty),
+            previous["branches"].get(row["branch_name"], empty) if previous is not None else None,
             active_month_counts.get(row["branch_name"], 0),
         )
         for row in regular
@@ -614,21 +636,24 @@ def analyze_branch_network(
             "year": year, "periodType": period_type, "periodValue": period_value if period_type != "year" else None,
             "periodLabel": period_label, "periodStart": period_start.isoformat(), "asOf": period_end.isoformat(),
             "previousPeriodStart": previous_period_start.isoformat(), "previousAsOf": previous_cutoff.isoformat(),
+            "comparisonAvailable": comparison_available,
+            "currentPeriodCovered": current_covered, "previousPeriodCovered": previous_covered,
             "performanceCutoff": source_cutoff.isoformat(),
             "lastBranchBusinessDate": last_branch_business_date.isoformat() if last_branch_business_date else None,
             "referenceBatch": batch, "unit": "万元", "matrixWindow": matrix_window,
         },
         "summary": {
             **structure,
-            "premiumWan": _wan(total_premium), "previousPremiumWan": _wan(previous["premium"]),
-            "premiumChange": _ratio(total_premium, previous["premium"]) if previous["premium"] > 0 else None,
+            "premiumWan": _wan(total_premium),
+            "previousPremiumWan": _wan(previous_premium) if previous_premium is not None else None,
+            "premiumChange": _ratio(total_premium, previous_premium) if previous_premium is not None and previous_premium > 0 else None,
             "policies": current["policies"],
-            "averageCaseWan": _wan(total_premium / current["policies"]) if current["policies"] else None,
+            "averageCaseWan": _average_case(current),
             "externalSellers": len(current["sellers"]),
             "regularStock": len(regular), "activeRegular": active_regular,
             "inactiveRegular": len(regular) - active_regular,
             "regularActivityRate": _ratio(active_regular, len(regular)),
-            "continuedRegular": sum(row["status"] == "持续经营" for row in branch_rows),
+            "continuedRegular": sum(row["status"] == "持续经营" for row in branch_rows) if comparison_available else None,
             "matchedRegularPremiumWan": _wan(matched_regular),
             "referralStockExcluded": len(referral), "referralPremiumWan": _wan(referral_premium),
             "referralOverlapPremiumWan": _wan(referral_overlap),
@@ -662,6 +687,8 @@ def analyze_branch_network(
                 "referralCount": "转介绍子网点单列，常规网点活动率按常规名录计算。",
                 "activity": "统计期内至少有1张净期交大于0且有投保单号的保单。出单月逐月判定，出单天数取统计期内净正保单的日净额为正的日期。同一网点在本期和上年同期均出单计入持续出单网点。",
                 "policyCount": "在各自统计窗口内按投保单号合并后计件，月度件数不跨月相加。无单号明细保留保费，缺号正额单列，件数及以件数识别的指标按可识别保单计算。",
+                "averageCase": "件均为有投保单号的净正保单期交保费之和除以这些保单的件数。净负冲正和无单号正额保留在总净期交。",
+                "comparison": "完整月对比上年同一完整自然月，其余按同月同日截取，闰日折至上年2月末。业绩基表首末日期未覆盖比较窗口时，标注不可比。",
                 "referralPerformance": "广发等转介绍归属主体汇总额可同时包含于常规网点匹配额，匹配合计只计一次。转介绍子网点业绩按底表可识别归属列示。",
                 "dataCutoff": "数据截止日取业绩基表全业务覆盖日。证保最后一笔业务明细日期单列。",
                 "regularPlatform": "有单号且净期交大于0、低于100万元的保单净额。常规期交、超大单、无单号正额和净负冲正合计为总净期交。",
